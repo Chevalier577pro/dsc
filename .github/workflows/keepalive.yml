@@ -28,11 +28,11 @@ jobs:
       - name: spam + afk
         env:
           DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
-          SPAM_CHANNEL: ${{ secrets.SPAM_CHANNEL }}
-          SPAM_MESSAGE: ${{ secrets.SPAM_MESSAGE }}
-          SPAM_DELAY: ${{ secrets.SPAM_DELAY }}
-          SPAM_COUNT: ${{ secrets.SPAM_COUNT }}
-          AFK_GUILD: ${{ secrets.AFK_GUILD }}
-          AFK_CHANNEL: ${{ secrets.AFK_CHANNEL }}
+          SPAM_CHANNEL: ${{ vars.SPAM_CHANNEL }}
+          SPAM_MESSAGE: ${{ vars.SPAM_MESSAGE }}
+          SPAM_DELAY: ${{ vars.SPAM_DELAY }}
+          SPAM_COUNT: ${{ vars.SPAM_COUNT }}
+          AFK_GUILD: ${{ vars.AFK_GUILD }}
+          AFK_CHANNEL: ${{ vars.AFK_CHANNEL }}
           RUNTIME_MINUTES: "55"
         run: python ci_runner.py
