@@ -1,0 +1,5 @@
+spam_config.json
+afk_config.json
+discord_profile/
+__pycache__/
+*.pyc
