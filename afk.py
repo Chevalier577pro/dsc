@@ -234,8 +234,9 @@ class VoiceAfk(threading.Thread):
                 if not self.joined:
                     print(f"[voice] dans le salon {self.channel_id}")
                 self.joined = True
-            elif channel is None:
-                print("[voice] sorti du salon — nouvelle tentative")
+            else:
+                # sorti ou déplacé (AFK) : on remet la place
+                print(f"[voice] salon perdu ({channel}) — retour")
                 self.joined = False
                 self.voice_join()
             return

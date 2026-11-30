@@ -111,8 +111,8 @@ def main() -> int:
             "token": token,
             "guild_id": afk_guild,
             "channel_id": afk_channel,
-            "self_mute": True,
-            "self_deaf": True,
+            "self_mute": env("AFK_MUTE", "0") == "1",
+            "self_deaf": env("AFK_DEAF", "0") == "1",
             "reassert": 30.0,
         })
         worker.start()

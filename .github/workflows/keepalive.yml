@@ -35,5 +35,7 @@ jobs:
           SPAM_COUNT: ${{ vars.SPAM_COUNT }}
           AFK_GUILD: ${{ vars.AFK_GUILD }}
           AFK_CHANNEL: ${{ vars.AFK_CHANNEL }}
+          AFK_MUTE: ${{ vars.AFK_MUTE }}
+          AFK_DEAF: ${{ vars.AFK_DEAF }}
           RUNTIME_MINUTES: "340"
         run: python ci_runner.py
