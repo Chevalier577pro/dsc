@@ -113,7 +113,7 @@ class VoiceAfk(threading.Thread):
         if self.ws is not None:
             self.ws.send(json.dumps(payload))
 
-    def join(self) -> None:
+    def voice_join(self) -> None:
         self.send({
             "op": 4,
             "d": {
@@ -178,7 +178,7 @@ class VoiceAfk(threading.Thread):
                     next_heartbeat = now + self.heartbeat_interval
 
                 if self.joined and now - last_reassert >= self.reassert:
-                    self.join()
+                    self.voice_join()
                     last_reassert = now
 
                 try:
@@ -223,7 +223,7 @@ class VoiceAfk(threading.Thread):
             self.user_id = user.get("id")
             self.connected.set()
             print(f"[gateway] connecté en {user.get('username')}")
-            self.join()
+            self.voice_join()
             return
 
         if event == "VOICE_STATE_UPDATE":
@@ -237,7 +237,7 @@ class VoiceAfk(threading.Thread):
             elif channel is None:
                 print("[voice] sorti du salon — nouvelle tentative")
                 self.joined = False
-                self.join()
+                self.voice_join()
             return
 
         if event == "VOICE_SERVER_UPDATE":

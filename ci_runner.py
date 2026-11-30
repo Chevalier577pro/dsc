@@ -3,20 +3,23 @@
 
 Variables :
   DISCORD_TOKEN   obligatoire
+  GH_PAT          token qui relance le workflow en fin de run (optionnel)
   SPAM_CHANNEL    id du salon texte
   SPAM_MESSAGE    texte à répéter
   SPAM_DELAY      secondes entre deux envois (défaut 2)
   SPAM_COUNT      0 = infini (défaut 0)
   AFK_GUILD       id du serveur
   AFK_CHANNEL     id du salon vocal
-  RUNTIME_MINUTES durée avant sortie propre (défaut 55)
+  RUNTIME_MINUTES durée avant sortie propre (défaut 340)
 """
 
+import json
 import os
 import signal
 import sys
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
@@ -44,6 +47,31 @@ def as_int(name: str, default: int) -> int:
         return default
 
 
+def dispatch_next(token: str) -> None:
+    """Relance le workflow avant de sortir, pour ne pas dépendre du cron."""
+    repo = env("GITHUB_REPOSITORY")
+    ref = env("GITHUB_REF_NAME", "main")
+    if not token or not repo:
+        print("relance: GH_PAT ou repo absent — le cron prendra le relais", flush=True)
+        return
+
+    body = json.dumps({"ref": ref}).encode()
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/actions/workflows/keepalive.yml/dispatches",
+        data=body,
+        method="POST",
+    )
+    req.add_header("Authorization", "token " + token)
+    req.add_header("Accept", "application/vnd.github+json")
+    req.add_header("User-Agent", "dsc-keepalive")
+    req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            print(f"relance: dispatch {resp.status}", flush=True)
+    except Exception as exc:
+        print(f"relance: échec {exc}", flush=True)
+
+
 def main() -> int:
     token = env("DISCORD_TOKEN")
     if not token:
@@ -57,7 +85,7 @@ def main() -> int:
 
     afk_guild = env("AFK_GUILD")
     afk_channel = env("AFK_CHANNEL")
-    runtime = max(1.0, as_float("RUNTIME_MINUTES", 55.0))
+    runtime = max(1.0, as_float("RUNTIME_MINUTES", 340.0))
 
     stop = threading.Event()
 
@@ -94,7 +122,7 @@ def main() -> int:
         print("afk: AFK_GUILD ou AFK_CHANNEL manquant — ignoré", flush=True)
 
     if not workers:
-        print("rien à lancer — vérifie les secrets du repo", flush=True)
+        print("rien à lancer — vérifie les variables du repo", flush=True)
         return 1
 
     deadline = time.time() + runtime * 60
@@ -105,6 +133,8 @@ def main() -> int:
             for name, worker in workers
         )
         print(f"[{time.strftime('%H:%M:%S')}] {state}", flush=True)
+
+    dispatch_next(env("GH_PAT"))
 
     for _, worker in workers:
         worker.stop()
