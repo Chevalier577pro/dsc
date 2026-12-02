@@ -169,9 +169,28 @@ function clearDeafen() {
   });
 }
 
+async function logPersonalization() {
+  try {
+    const consents = await client.api.users["@me"].consent.get();
+    const consented = consents?.personalization?.consented;
+    if (typeof consented === "boolean") {
+      console.log(
+        `[stream] personnalisation Discord: ${consented ? "activée" : "désactivée"}`,
+      );
+    } else {
+      console.log("[stream] personnalisation Discord: à vérifier dans Data & Privacy");
+    }
+  } catch (err) {
+    console.log(
+      `[stream] personnalisation Discord: lecture impossible (${err?.message ?? err})`,
+    );
+  }
+}
+
 async function main() {
   await client.login(TOKEN);
   console.log(`[stream] connecté en ${client.user?.tag ?? "inconnu"}`);
+  await logPersonalization();
   await ensureOverlay();
   await ensurePreview();
 

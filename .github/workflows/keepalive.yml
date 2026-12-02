@@ -42,6 +42,7 @@ jobs:
       - name: spam + afk
         env:
           DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          DISCORD_TOKEN_2: ${{ secrets.DISCORD_TOKEN_2 }}
           GH_PAT: ${{ secrets.GH_PAT }}
           SPAM_CHANNEL: ${{ vars.SPAM_CHANNEL }}
           SPAM_MESSAGE: ${{ vars.SPAM_MESSAGE }}

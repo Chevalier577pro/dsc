@@ -3,6 +3,7 @@
 
 Variables :
   DISCORD_TOKEN   obligatoire
+  DISCORD_TOKEN_2 token du 2e compte qui reste dans le vocal (badge Streaming)
   GH_PAT          token qui relance le workflow en fin de run (optionnel)
   SPAM_CHANNEL    id du salon texte
   SPAM_MESSAGE    texte à répéter
@@ -32,7 +33,9 @@ import spam
 
 STREAM_DIR = BASE / "stream"
 STREAM_SCRIPT = STREAM_DIR / "index.js"
+VIEWER_SCRIPT = STREAM_DIR / "viewer.js"
 MAX_STREAM_RESTARTS = 5
+MAX_VIEWER_RESTARTS = 5
 
 
 def env(name: str, default: str = "") -> str:
@@ -76,6 +79,29 @@ def start_stream(token: str, guild: str, channel: str):
         return None
 
 
+def start_viewer(token: str, guild: str, channel: str):
+    """Lance un 2e compte qui reste dans le vocal (condition du badge Streaming)."""
+    if not VIEWER_SCRIPT.exists():
+        print("viewer: stream/viewer.js introuvable — ignoré", flush=True)
+        return None
+
+    proc_env = os.environ.copy()
+    proc_env.update({
+        "DISCORD_TOKEN_2": token,
+        "AFK_GUILD": guild,
+        "AFK_CHANNEL": channel,
+    })
+    try:
+        return subprocess.Popen(
+            ["node", str(VIEWER_SCRIPT)],
+            cwd=str(STREAM_DIR),
+            env=proc_env,
+        )
+    except FileNotFoundError:
+        print("viewer: node introuvable — ignoré", flush=True)
+        return None
+
+
 def dispatch_next(token: str) -> None:
     """Relance le workflow avant de sortir, pour ne pas dépendre du cron."""
     repo = env("GITHUB_REPOSITORY")
@@ -114,6 +140,7 @@ def main() -> int:
 
     afk_guild = env("AFK_GUILD")
     afk_channel = env("AFK_CHANNEL")
+    viewer_token = env("DISCORD_TOKEN_2")
     stream = env("STREAM") == "1"
     runtime = max(1.0, as_float("RUNTIME_MINUTES", 340.0))
 
@@ -128,6 +155,8 @@ def main() -> int:
     workers = []
     stream_proc = None
     stream_restarts = 0
+    viewer_proc = None
+    viewer_restarts = 0
 
     if spam_channel and spam_message:
         worker = spam.Spammer(token, spam_channel, spam_message, spam_delay, spam_count)
@@ -143,6 +172,12 @@ def main() -> int:
             stream_proc = start_stream(token, afk_guild, afk_channel)
             if stream_proc is not None:
                 print(f"afk: go live — serveur {afk_guild}, salon {afk_channel}", flush=True)
+                if viewer_token:
+                    viewer_proc = start_viewer(viewer_token, afk_guild, afk_channel)
+                    if viewer_proc is not None:
+                        print(f"viewer: 2e compte dans le salon {afk_channel}", flush=True)
+                else:
+                    print("viewer: DISCORD_TOKEN_2 absent — badge Streaming non assisté", flush=True)
         else:
             worker = afk.VoiceAfk({
                 "token": token,
@@ -175,6 +210,15 @@ def main() -> int:
                 print("stream: relances épuisées — arrêté", flush=True)
                 stream_proc = None
 
+        if viewer_proc is not None and viewer_proc.poll() is not None:
+            if viewer_restarts < MAX_VIEWER_RESTARTS:
+                viewer_restarts += 1
+                print(f"viewer: sortie {viewer_proc.returncode} — relance {viewer_restarts}/{MAX_VIEWER_RESTARTS}", flush=True)
+                viewer_proc = start_viewer(viewer_token, afk_guild, afk_channel)
+            else:
+                print("viewer: relances épuisées — arrêté", flush=True)
+                viewer_proc = None
+
         state = ", ".join(
             f"{name}={'on' if worker.is_alive() else 'off'}"
             for name, worker in workers
@@ -182,6 +226,9 @@ def main() -> int:
         if stream_proc is not None:
             label = "on" if stream_proc.poll() is None else "off"
             state = f"{state}, stream={label}" if state else f"stream={label}"
+        if viewer_proc is not None:
+            label = "on" if viewer_proc.poll() is None else "off"
+            state = f"{state}, viewer={label}" if state else f"viewer={label}"
         print(f"[{time.strftime('%H:%M:%S')}] {state}", flush=True)
 
     dispatch_next(env("GH_PAT"))
@@ -199,6 +246,14 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             stream_proc.kill()
         print("stream: arrêté", flush=True)
+
+    if viewer_proc is not None and viewer_proc.poll() is None:
+        viewer_proc.terminate()
+        try:
+            viewer_proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            viewer_proc.kill()
+        print("viewer: arrêté", flush=True)
 
     print("fin propre", flush=True)
     return 0
