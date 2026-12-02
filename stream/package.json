@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.4.0"
   },
   "dependencies": {
     "@dank074/discord-video-stream": "latest",

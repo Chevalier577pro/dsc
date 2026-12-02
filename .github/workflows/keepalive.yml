@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: vars.STREAM == '1'
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: ffmpeg
         if: vars.STREAM == '1'
@@ -52,5 +52,5 @@ jobs:
           AFK_MUTE: ${{ vars.AFK_MUTE }}
           AFK_DEAF: ${{ vars.AFK_DEAF }}
           STREAM: ${{ vars.STREAM }}
-          RUNTIME_MINUTES: "340"
+          RUNTIME_MINUTES: ${{ vars.RUNTIME_MINUTES || '340' }}
         run: python ci_runner.py
