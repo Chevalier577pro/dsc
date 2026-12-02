@@ -46,7 +46,7 @@ function afkSource() {
     `[2:v]format=gbrp,drawtext=fontfile=${FONT}:text='A F K':fontsize=260:fontcolor=0x9aa8ff:x=(w-text_w)/2:y=(h-text_h)/2-30,gblur=sigma=45,eq=brightness='0.03*sin(2*PI*t/5)'[glow]`,
     "[0:v]format=gbrp[bg0]",
     "[bg0][glow]blend=all_mode=screen:shortest=1[bg]",
-    `[bg]drawtext=fontfile=${FONT}:text='A F K':fontsize=260:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2-30:shadowcolor=black@0.35:shadowx=0:shadowy=8,drawbox=x=(iw-320)/2:y=(ih/2)+155:w=320:h=2:color=0x9aa8ff@0.9:t=fill,drawtext=fontfile=${FONT}:text='B A C K   S O O N':fontsize=28:fontcolor=white@0.6:x=(w-text_w)/2:y=(h/2)+180,vignette=PI/6,noise=alls=3:allf=t,format=yuv420p[v]`,
+    `[bg]drawtext=fontfile=${FONT}:text='A F K':fontsize=260:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2-30:shadowcolor=black@0.35:shadowx=0:shadowy=8,drawbox=x=(iw-320)/2:y=(ih/2)+155:w=320:h=2:color=0x9aa8ff@0.9:t=fill,vignette=PI/6,noise=alls=3:allf=t,format=yuv420p[v]`,
   ].join(";");
 
   const args = [
