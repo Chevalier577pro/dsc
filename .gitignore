@@ -1,5 +1,6 @@
 spam_config.json
 afk_config.json
 discord_profile/
+node_modules/
 __pycache__/
 *.pyc

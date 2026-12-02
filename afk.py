@@ -6,9 +6,6 @@ Dépendance : pip install websocket-client
 Le script envoie un voice state update (op 4) et le réaffirme toutes les
 30 secondes. Aucun flux audio n'est établi : tu apparais dans le salon,
 self-mute et self-deaf, sans transmettre ni recevoir de son.
-
-Option stream : self_stream sur l'op 4 + présence type 1 (streaming).
-L'état live est posé côté Discord ; aucune frame vidéo n'est encodée.
 """
 
 import json
@@ -30,8 +27,6 @@ GATEWAY_URL = "wss://gateway.discord.gg/?v=9&encoding=json"
 API = "https://discord.com/api/v9"
 CONFIG_PATH = Path(__file__).resolve().with_name("afk_config.json")
 VOICE_TYPES = (2, 13)
-DEFAULT_STREAM_NAME = "Black Screen"
-DEFAULT_STREAM_URL = "https://www.twitch.tv/blackscreen"
 
 
 def load_config() -> dict:
@@ -44,9 +39,6 @@ def load_config() -> dict:
                 "channel_id": str(data.get("channel_id", "")),
                 "self_mute": bool(data.get("self_mute", True)),
                 "self_deaf": bool(data.get("self_deaf", True)),
-                "stream": bool(data.get("stream", False)),
-                "stream_name": str(data.get("stream_name") or DEFAULT_STREAM_NAME),
-                "stream_url": str(data.get("stream_url") or DEFAULT_STREAM_URL),
                 "reassert": float(data.get("reassert", 30.0)),
             }
         except (json.JSONDecodeError, OSError, ValueError):
@@ -57,9 +49,6 @@ def load_config() -> dict:
         "channel_id": "",
         "self_mute": True,
         "self_deaf": True,
-        "stream": False,
-        "stream_name": DEFAULT_STREAM_NAME,
-        "stream_url": DEFAULT_STREAM_URL,
         "reassert": 30.0,
     }
 
@@ -109,9 +98,6 @@ class VoiceAfk(threading.Thread):
         self.channel_id = cfg["channel_id"]
         self.self_mute = cfg["self_mute"]
         self.self_deaf = cfg["self_deaf"]
-        self.stream = bool(cfg.get("stream", False))
-        self.stream_name = cfg.get("stream_name") or DEFAULT_STREAM_NAME
-        self.stream_url = cfg.get("stream_url") or DEFAULT_STREAM_URL
         self.reassert = max(10.0, cfg["reassert"])
 
         self.stop_event = threading.Event()
@@ -128,30 +114,13 @@ class VoiceAfk(threading.Thread):
             self.ws.send(json.dumps(payload))
 
     def voice_join(self) -> None:
-        state = {
-            "guild_id": self.guild_id,
-            "channel_id": self.channel_id,
-            "self_mute": self.self_mute,
-            "self_deaf": self.self_deaf,
-        }
-        if self.stream:
-            state["self_stream"] = True
-        self.send({"op": 4, "d": state})
-
-    def set_presence(self) -> None:
-        if not self.stream:
-            return
         self.send({
-            "op": 3,
+            "op": 4,
             "d": {
-                "since": 0,
-                "activities": [{
-                    "name": self.stream_name,
-                    "type": 1,
-                    "url": self.stream_url,
-                }],
-                "status": "online",
-                "afk": False,
+                "guild_id": self.guild_id,
+                "channel_id": self.channel_id,
+                "self_mute": self.self_mute,
+                "self_deaf": self.self_deaf,
             },
         })
 
@@ -254,7 +223,6 @@ class VoiceAfk(threading.Thread):
             self.user_id = user.get("id")
             self.connected.set()
             print(f"[gateway] connecté en {user.get('username')}")
-            self.set_presence()
             self.voice_join()
             return
 
@@ -267,6 +235,7 @@ class VoiceAfk(threading.Thread):
                     print(f"[voice] dans le salon {self.channel_id}")
                 self.joined = True
             else:
+                # sorti ou déplacé (AFK) : on remet la place
                 print(f"[voice] salon perdu ({channel}) — retour")
                 self.joined = False
                 self.voice_join()
@@ -298,12 +267,10 @@ def show_menu(cfg: dict, running: bool) -> None:
     print(f"  3  salon vocal  {cfg['channel_id'] or 'manquant'}")
     print(f"  4  self mute    {'oui' if cfg['self_mute'] else 'non'}")
     print(f"  5  self deaf    {'oui' if cfg['self_deaf'] else 'non'}")
-    print(f"  6  stream       {'oui' if cfg['stream'] else 'non'}")
-    print(f"  7  stream nom   {cfg['stream_name']} — {cfg['stream_url']}")
-    print(f"  8  rappel       {cfg['reassert']}s")
-    print("  9  démarrer")
-    print(" 10  arrêter")
-    print(" 11  quitter")
+    print(f"  6  rappel       {cfg['reassert']}s")
+    print("  7  démarrer")
+    print("  8  arrêter")
+    print("  9  quitter")
 
 
 def main() -> int:
@@ -367,19 +334,6 @@ def main() -> int:
             save_config(cfg)
             print("self deaf:", cfg["self_deaf"])
         elif choice == "6":
-            cfg["stream"] = not cfg["stream"]
-            save_config(cfg)
-            print("stream:", cfg["stream"])
-        elif choice == "7":
-            name = input(f"nom affiché [{cfg['stream_name']}]: ").strip()
-            if name:
-                cfg["stream_name"] = name
-            url = input(f"url [{cfg['stream_url']}]: ").strip()
-            if url:
-                cfg["stream_url"] = url
-            save_config(cfg)
-            print(f"stream: {cfg['stream_name']} — {cfg['stream_url']}")
-        elif choice == "8":
             raw = input(f"rappel en secondes [{cfg['reassert']}]: ").strip()
             if raw:
                 try:
@@ -387,7 +341,7 @@ def main() -> int:
                     save_config(cfg)
                 except ValueError:
                     print("il faut un nombre")
-        elif choice == "9":
+        elif choice == "7":
             if running:
                 print("déjà en cours")
                 continue
@@ -402,24 +356,22 @@ def main() -> int:
             worker.start()
             if worker.connected.wait(timeout=30):
                 print("connecté — la place est tenue")
-                if cfg["stream"]:
-                    print("stream: état live posé")
             else:
                 print("pas de confirmation — regarde les lignes du gateway")
-        elif choice == "10":
+        elif choice == "8":
             if running:
                 worker.stop()
                 worker.join(timeout=15)
                 print("arrêté")
             else:
                 print("rien en cours")
-        elif choice == "11":
+        elif choice == "9":
             if running:
                 worker.stop()
                 worker.join(timeout=15)
             break
         else:
-            print("1-11")
+            print("1-9")
 
     return 0
 

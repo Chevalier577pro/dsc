@@ -22,8 +22,22 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: dépendances
+      - name: dépendances python
         run: python -m pip install --upgrade pip && pip install -r requirements.txt
+
+      - uses: actions/setup-node@v4
+        if: vars.STREAM == '1'
+        with:
+          node-version: "20"
+
+      - name: ffmpeg
+        if: vars.STREAM == '1'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: dépendances stream
+        if: vars.STREAM == '1'
+        working-directory: stream
+        run: npm install --no-audit --no-fund
 
       - name: spam + afk
         env:
@@ -38,7 +52,5 @@ jobs:
           AFK_MUTE: ${{ vars.AFK_MUTE }}
           AFK_DEAF: ${{ vars.AFK_DEAF }}
           STREAM: ${{ vars.STREAM }}
-          STREAM_NAME: ${{ vars.STREAM_NAME }}
-          STREAM_URL: ${{ vars.STREAM_URL }}
           RUNTIME_MINUTES: "340"
         run: python ci_runner.py

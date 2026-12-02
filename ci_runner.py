@@ -10,15 +10,14 @@ Variables :
   SPAM_COUNT      0 = infini (défaut 0)
   AFK_GUILD       id du serveur
   AFK_CHANNEL     id du salon vocal
-  STREAM          1 = état live + self_stream (défaut 0)
-  STREAM_NAME     nom affiché du stream (défaut Black Screen)
-  STREAM_URL      url de l'activité streaming (défaut twitch)
+  STREAM          1 = go live écran noir via le sidecar Node (défaut 0)
   RUNTIME_MINUTES durée avant sortie propre (défaut 340)
 """
 
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -30,6 +29,10 @@ sys.path.insert(0, str(BASE))
 
 import afk
 import spam
+
+STREAM_DIR = BASE / "stream"
+STREAM_SCRIPT = STREAM_DIR / "index.js"
+MAX_STREAM_RESTARTS = 5
 
 
 def env(name: str, default: str = "") -> str:
@@ -48,6 +51,29 @@ def as_int(name: str, default: int) -> int:
         return int(env(name) or default)
     except ValueError:
         return default
+
+
+def start_stream(token: str, guild: str, channel: str):
+    """Lance le sidecar Node qui pousse un vrai go live dans le vocal."""
+    if not STREAM_SCRIPT.exists():
+        print("stream: stream/index.js introuvable — ignoré", flush=True)
+        return None
+
+    proc_env = os.environ.copy()
+    proc_env.update({
+        "DISCORD_TOKEN": token,
+        "AFK_GUILD": guild,
+        "AFK_CHANNEL": channel,
+    })
+    try:
+        return subprocess.Popen(
+            ["node", str(STREAM_SCRIPT)],
+            cwd=str(STREAM_DIR),
+            env=proc_env,
+        )
+    except FileNotFoundError:
+        print("stream: node introuvable — ignoré", flush=True)
+        return None
 
 
 def dispatch_next(token: str) -> None:
@@ -100,6 +126,8 @@ def main() -> int:
     signal.signal(signal.SIGINT, handle_signal)
 
     workers = []
+    stream_proc = None
+    stream_restarts = 0
 
     if spam_channel and spam_message:
         worker = spam.Spammer(token, spam_channel, spam_message, spam_delay, spam_count)
@@ -111,34 +139,49 @@ def main() -> int:
         print("spam: SPAM_CHANNEL ou SPAM_MESSAGE manquant — ignoré", flush=True)
 
     if afk_guild and afk_channel:
-        worker = afk.VoiceAfk({
-            "token": token,
-            "guild_id": afk_guild,
-            "channel_id": afk_channel,
-            "self_mute": env("AFK_MUTE", "0") == "1",
-            "self_deaf": env("AFK_DEAF", "0") == "1",
-            "stream": stream,
-            "stream_name": env("STREAM_NAME") or afk.DEFAULT_STREAM_NAME,
-            "stream_url": env("STREAM_URL") or afk.DEFAULT_STREAM_URL,
-            "reassert": 30.0,
-        })
-        worker.start()
-        workers.append(("afk", worker))
-        print(f"afk: serveur {afk_guild}, salon {afk_channel}, stream {'on' if stream else 'off'}", flush=True)
+        if stream:
+            stream_proc = start_stream(token, afk_guild, afk_channel)
+            if stream_proc is not None:
+                print(f"afk: go live — serveur {afk_guild}, salon {afk_channel}", flush=True)
+        else:
+            worker = afk.VoiceAfk({
+                "token": token,
+                "guild_id": afk_guild,
+                "channel_id": afk_channel,
+                "self_mute": env("AFK_MUTE", "0") == "1",
+                "self_deaf": env("AFK_DEAF", "0") == "1",
+                "reassert": 30.0,
+            })
+            worker.start()
+            workers.append(("afk", worker))
+            print(f"afk: serveur {afk_guild}, salon {afk_channel}", flush=True)
     else:
         print("afk: AFK_GUILD ou AFK_CHANNEL manquant — ignoré", flush=True)
 
-    if not workers:
+    if not workers and stream_proc is None:
         print("rien à lancer — vérifie les variables du repo", flush=True)
         return 1
 
     deadline = time.time() + runtime * 60
     while not stop.is_set() and time.time() < deadline:
         stop.wait(30)
+
+        if stream_proc is not None and stream_proc.poll() is not None:
+            if stream_restarts < MAX_STREAM_RESTARTS:
+                stream_restarts += 1
+                print(f"stream: sortie {stream_proc.returncode} — relance {stream_restarts}/{MAX_STREAM_RESTARTS}", flush=True)
+                stream_proc = start_stream(token, afk_guild, afk_channel)
+            else:
+                print("stream: relances épuisées — arrêté", flush=True)
+                stream_proc = None
+
         state = ", ".join(
             f"{name}={'on' if worker.is_alive() else 'off'}"
             for name, worker in workers
         )
+        if stream_proc is not None:
+            label = "on" if stream_proc.poll() is None else "off"
+            state = f"{state}, stream={label}" if state else f"stream={label}"
         print(f"[{time.strftime('%H:%M:%S')}] {state}", flush=True)
 
     dispatch_next(env("GH_PAT"))
@@ -148,6 +191,14 @@ def main() -> int:
     for name, worker in workers:
         worker.join(timeout=15)
         print(f"{name}: arrêté", flush=True)
+
+    if stream_proc is not None and stream_proc.poll() is None:
+        stream_proc.terminate()
+        try:
+            stream_proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            stream_proc.kill()
+        print("stream: arrêté", flush=True)
 
     print("fin propre", flush=True)
     return 0
