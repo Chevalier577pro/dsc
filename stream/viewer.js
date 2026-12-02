@@ -1,19 +1,23 @@
 #!/usr/bin/env node
 /**
- * Sidecar présence — garde un 2e compte dans le vocal pendant le go live.
+ * Sidecar visionneuse — 2e compte dans le vocal pendant le go live.
  *
  * Le badge Streaming de Discord ne compte le temps de partage que s'il y a
- * au moins une autre personne dans l'appel. Ce processus connecte ce 2e
- * compte, muet et casque coupé, et le maintient dans le salon.
+ * un vrai spectateur. Ce processus connecte le 2e compte, muet et casque
+ * coupé, puis s'abonne réellement au flux (op 20 + socket RTC) pour que
+ * Discord enregistre une session de visionnage.
  *
  * Variables : DISCORD_TOKEN_2, AFK_GUILD, AFK_CHANNEL
+ *              STREAMER_ID (optionnelle : sinon détecté tout seul)
  */
 
 import { Client } from "@lng2004/discord.js-selfbot-v13";
+import { WatcherManager } from "./watcher.js";
 
 const TOKEN = process.env.DISCORD_TOKEN_2;
 const GUILD = process.env.AFK_GUILD;
 const CHANNEL = process.env.AFK_CHANNEL;
+const STREAMER_ID = process.env.STREAMER_ID || "";
 
 if (!TOKEN || !GUILD || !CHANNEL) {
   console.error("DISCORD_TOKEN_2, AFK_GUILD et AFK_CHANNEL sont requis");
@@ -21,72 +25,81 @@ if (!TOKEN || !GUILD || !CHANNEL) {
 }
 
 const client = new Client({ checkUpdate: false });
+const watcher = new WatcherManager({
+  client,
+  guildId: GUILD,
+  channelId: CHANNEL,
+  streamerId: STREAMER_ID,
+  log: (message) => console.log(message),
+});
+
 let stopping = false;
+let rejoinTimer = null;
+let lastConnected = Date.now();
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function joinVoice() {
-  const channel = await client.channels.fetch(CHANNEL);
-  if (!channel) throw new Error(`salon ${CHANNEL} introuvable`);
-  const connection = await client.voice.joinChannel(channel, {
-    selfMute: true,
-    selfDeaf: true,
-  });
-  connection.on("disconnect", () => {
-    if (!stopping) console.error("[viewer] connexion vocale perdue");
-  });
-  return connection;
-}
-
-async function main() {
-  await client.login(TOKEN);
-  console.log(`[viewer] connecté en ${client.user?.tag ?? "inconnu"}`);
-  await joinVoice();
-  console.log(`[viewer] présent dans le vocal ${CHANNEL} (muet, casque coupé)`);
-
-  let lastConnected = Date.now();
-  while (!stopping) {
-    await sleep(15000);
-    if (stopping) break;
-
-    const connection = client.voice.connection;
-    if (connection?.status === 0 && connection.channel?.id === CHANNEL) {
-      lastConnected = Date.now();
-      continue;
-    }
-    // Laisse une chance à la reconnexion automatique (statuts 1 à 3).
-    if (
-      connection &&
-      connection.status !== 4 &&
-      Date.now() - lastConnected < 60000
-    ) {
-      continue;
-    }
-
-    console.log("[viewer] connexion vocale absente — je rejoins");
+function scheduleRejoin(reason, delay = 5000) {
+  if (stopping || rejoinTimer) return;
+  console.log(`[viewer] ${reason} — réjoin dans ${Math.round(delay / 1000)}s`);
+  rejoinTimer = setTimeout(async () => {
+    rejoinTimer = null;
+    if (stopping) return;
     try {
-      connection?.disconnect();
-    } catch {
-      /* déjà déconnecté */
-    }
-    try {
-      await joinVoice();
+      watcher.stopSession();
+      await watcher.join();
       lastConnected = Date.now();
       console.log(`[viewer] de retour dans le vocal ${CHANNEL}`);
     } catch (err) {
       console.error(`[viewer] réjoin échoué: ${err?.message ?? err}`);
+      scheduleRejoin("nouvel essai", 10000);
     }
+  }, delay);
+}
+
+client.on("raw", (packet) => {
+  watcher.onRaw(packet);
+
+  if (packet.t !== "VOICE_STATE_UPDATE") return;
+  const d = packet.d;
+  if (d?.user_id !== client.user?.id) return;
+
+  if (!d.channel_id) {
+    scheduleRejoin("sorti du vocal", 3000);
+  } else if (d.channel_id !== CHANNEL) {
+    scheduleRejoin("déplacé hors du salon", 3000);
+  }
+});
+
+async function main() {
+  await client.login(TOKEN);
+  console.log(`[viewer] connecté en ${client.user?.tag ?? "inconnu"}`);
+  await watcher.start();
+  console.log(`[viewer] présent dans le vocal ${CHANNEL} (muet, casque coupé)`);
+
+  while (!stopping) {
+    await sleep(15000);
+    if (stopping) break;
+
+    if (watcher.connected) {
+      lastConnected = Date.now();
+      continue;
+    }
+
+    // Laisse à la lib le temps de reprendre la connexion (resume RTC).
+    if (Date.now() - lastConnected < 45000) continue;
+    scheduleRejoin("connexion vocale absente", 1000);
   }
 }
 
 function shutdown(code = 0) {
   if (stopping) return;
   stopping = true;
-  try {
-    client.voice.connection?.disconnect();
-  } catch {
-    /* déjà déconnecté */
+  if (rejoinTimer) {
+    clearTimeout(rejoinTimer);
+    rejoinTimer = null;
   }
+  watcher.stop();
   try {
     client.destroy();
   } catch {

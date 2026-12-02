@@ -22,6 +22,7 @@ import {
   prepareStream,
   playStream,
 } from "@dank074/discord-video-stream";
+import { TelemetryService } from "./telemetry.js";
 
 const TOKEN = process.env.DISCORD_TOKEN;
 const GUILD = process.env.AFK_GUILD;
@@ -42,10 +43,12 @@ if (!TOKEN || !GUILD || !CHANNEL) {
 
 const client = new Client({ checkUpdate: false });
 const streamer = new Streamer(client);
+const telemetry = new TelemetryService(TOKEN);
 
 let source = null;
 let stopping = false;
 let joined = false;
+let telemetryReady = false;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -137,6 +140,7 @@ async function playOnce() {
   });
   promise.catch((err) => console.error(`[transcode] ${err.message}`));
 
+  let tracked = false;
   try {
     const playing = playStream(output, streamer, { type: "go-live" });
     playing.catch(() => {});
@@ -149,8 +153,17 @@ async function playOnce() {
         await streamer.setStreamPreview(previewImage).catch(() => {});
       }
     }
+    if (telemetryReady) {
+      tracked = await telemetry.onStreamStarted(GUILD, CHANNEL);
+      console.log(
+        `[stream] session de badge suivie: ${tracked ? "oui" : "non"}`,
+      );
+    }
     await playing;
   } finally {
+    if (tracked) {
+      await telemetry.onStreamEnded(GUILD, CHANNEL).catch(() => {});
+    }
     if (source && !source.killed) source.kill("SIGKILL");
     source = null;
   }
@@ -190,6 +203,10 @@ async function logPersonalization() {
 async function main() {
   await client.login(TOKEN);
   console.log(`[stream] connecté en ${client.user?.tag ?? "inconnu"}`);
+  telemetryReady = await telemetry.init();
+  console.log(
+    `[stream] télémétrie Discord: ${telemetryReady ? "prête" : "indisponible"}`,
+  );
   await logPersonalization();
   await ensureOverlay();
   await ensurePreview();
