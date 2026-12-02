@@ -79,7 +79,7 @@ def start_stream(token: str, guild: str, channel: str):
         return None
 
 
-def start_viewer(token: str, guild: str, channel: str):
+def start_viewer(token: str, guild: str, channel: str, streamer_id: str = ""):
     """Lance un 2e compte qui reste dans le vocal (condition du badge Streaming)."""
     if not VIEWER_SCRIPT.exists():
         print("viewer: stream/viewer.js introuvable — ignoré", flush=True)
@@ -90,6 +90,7 @@ def start_viewer(token: str, guild: str, channel: str):
         "DISCORD_TOKEN_2": token,
         "AFK_GUILD": guild,
         "AFK_CHANNEL": channel,
+        "STREAMER_ID": streamer_id,
     })
     try:
         return subprocess.Popen(
@@ -100,6 +101,20 @@ def start_viewer(token: str, guild: str, channel: str):
     except FileNotFoundError:
         print("viewer: node introuvable — ignoré", flush=True)
         return None
+
+
+def fetch_user_id(token: str) -> str:
+    """Récupère l'id du compte principal (clé du flux pour la visionneuse)."""
+    req = urllib.request.Request("https://discord.com/api/v9/users/@me")
+    req.add_header("Authorization", token)
+    req.add_header("User-Agent", "dsc-stream")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.load(resp)
+        return str(data.get("id") or "")
+    except Exception as exc:
+        print(f"viewer: id du compte principal illisible ({exc})", flush=True)
+        return ""
 
 
 def dispatch_next(token: str) -> None:
@@ -157,6 +172,7 @@ def main() -> int:
     stream_restarts = 0
     viewer_proc = None
     viewer_restarts = 0
+    streamer_id = ""
 
     if spam_channel and spam_message:
         worker = spam.Spammer(token, spam_channel, spam_message, spam_delay, spam_count)
@@ -173,7 +189,8 @@ def main() -> int:
             if stream_proc is not None:
                 print(f"afk: go live — serveur {afk_guild}, salon {afk_channel}", flush=True)
                 if viewer_token:
-                    viewer_proc = start_viewer(viewer_token, afk_guild, afk_channel)
+                    streamer_id = fetch_user_id(token)
+                    viewer_proc = start_viewer(viewer_token, afk_guild, afk_channel, streamer_id)
                     if viewer_proc is not None:
                         print(f"viewer: 2e compte dans le salon {afk_channel}", flush=True)
                 else:
@@ -218,7 +235,7 @@ def main() -> int:
             elif viewer_restarts < MAX_VIEWER_RESTARTS:
                 viewer_restarts += 1
                 print(f"viewer: sortie {code} — relance {viewer_restarts}/{MAX_VIEWER_RESTARTS}", flush=True)
-                viewer_proc = start_viewer(viewer_token, afk_guild, afk_channel)
+                viewer_proc = start_viewer(viewer_token, afk_guild, afk_channel, streamer_id)
             else:
                 print("viewer: relances épuisées — arrêté", flush=True)
                 viewer_proc = None

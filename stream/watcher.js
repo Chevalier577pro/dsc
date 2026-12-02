@@ -164,10 +164,12 @@ export class WatcherManager {
     if (this.joining) return;
     this.joining = true;
     try {
-      try {
-        this.streamer.leaveVoice();
-      } catch {
-        /* pas connecté */
+      if (this.streamer.voiceConnection) {
+        try {
+          this.streamer.leaveVoice();
+        } catch {
+          /* pas connecté */
+        }
       }
 
       const timeout = new Promise((_, reject) =>

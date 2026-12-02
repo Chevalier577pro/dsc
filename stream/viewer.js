@@ -39,12 +39,16 @@ let lastConnected = Date.now();
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function scheduleRejoin(reason, delay = 5000) {
-  if (stopping || rejoinTimer) return;
+function scheduleRejoin(reason, delay = 5000, force = false) {
+  if (stopping || rejoinTimer || watcher.joining) return;
   console.log(`[viewer] ${reason} — réjoin dans ${Math.round(delay / 1000)}s`);
   rejoinTimer = setTimeout(async () => {
     rejoinTimer = null;
     if (stopping) return;
+    if (!force && watcher.connected) {
+      lastConnected = Date.now();
+      return;
+    }
     try {
       watcher.stopSession();
       await watcher.join();
@@ -65,9 +69,9 @@ client.on("raw", (packet) => {
   if (d?.user_id !== client.user?.id) return;
 
   if (!d.channel_id) {
-    scheduleRejoin("sorti du vocal", 3000);
+    scheduleRejoin("sorti du vocal", 3000, true);
   } else if (d.channel_id !== CHANNEL) {
-    scheduleRejoin("déplacé hors du salon", 3000);
+    scheduleRejoin("déplacé hors du salon", 3000, true);
   }
 });
 
