@@ -211,9 +211,13 @@ def main() -> int:
                 stream_proc = None
 
         if viewer_proc is not None and viewer_proc.poll() is not None:
-            if viewer_restarts < MAX_VIEWER_RESTARTS:
+            code = viewer_proc.returncode
+            if code == 2:
+                print("viewer: token révoqué — arrêté (ajoute un nouveau DISCORD_TOKEN_2)", flush=True)
+                viewer_proc = None
+            elif viewer_restarts < MAX_VIEWER_RESTARTS:
                 viewer_restarts += 1
-                print(f"viewer: sortie {viewer_proc.returncode} — relance {viewer_restarts}/{MAX_VIEWER_RESTARTS}", flush=True)
+                print(f"viewer: sortie {code} — relance {viewer_restarts}/{MAX_VIEWER_RESTARTS}", flush=True)
                 viewer_proc = start_viewer(viewer_token, afk_guild, afk_channel)
             else:
                 print("viewer: relances épuisées — arrêté", flush=True)

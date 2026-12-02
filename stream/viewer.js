@@ -79,7 +79,7 @@ async function main() {
   }
 }
 
-function shutdown() {
+function shutdown(code = 0) {
   if (stopping) return;
   stopping = true;
   try {
@@ -92,14 +92,19 @@ function shutdown() {
   } catch {
     /* client déjà fermé */
   }
-  setTimeout(() => process.exit(0), 500).unref();
+  setTimeout(() => process.exit(code), 500).unref();
 }
 
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+client.on("invalidated", () => {
+  console.error("[viewer] session invalidée par Discord — token révoqué");
+  shutdown(2);
+});
+
+process.on("SIGTERM", () => shutdown(0));
+process.on("SIGINT", () => shutdown(0));
 
 main().catch((err) => {
-  console.error(`[viewer] fatal: ${err?.message ?? err}`);
-  shutdown();
-  setTimeout(() => process.exit(1), 600).unref();
+  const message = err?.message ?? String(err);
+  console.error(`[viewer] fatal: ${message}`);
+  shutdown(/invalid token|401|unauthorized/i.test(message) ? 2 : 1);
 });
