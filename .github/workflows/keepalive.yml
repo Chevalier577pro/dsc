@@ -37,5 +37,8 @@ jobs:
           AFK_CHANNEL: ${{ vars.AFK_CHANNEL }}
           AFK_MUTE: ${{ vars.AFK_MUTE }}
           AFK_DEAF: ${{ vars.AFK_DEAF }}
+          STREAM: ${{ vars.STREAM }}
+          STREAM_NAME: ${{ vars.STREAM_NAME }}
+          STREAM_URL: ${{ vars.STREAM_URL }}
           RUNTIME_MINUTES: "340"
         run: python ci_runner.py

@@ -10,6 +10,9 @@ Variables :
   SPAM_COUNT      0 = infini (défaut 0)
   AFK_GUILD       id du serveur
   AFK_CHANNEL     id du salon vocal
+  STREAM          1 = état live + self_stream (défaut 0)
+  STREAM_NAME     nom affiché du stream (défaut Black Screen)
+  STREAM_URL      url de l'activité streaming (défaut twitch)
   RUNTIME_MINUTES durée avant sortie propre (défaut 340)
 """
 
@@ -85,6 +88,7 @@ def main() -> int:
 
     afk_guild = env("AFK_GUILD")
     afk_channel = env("AFK_CHANNEL")
+    stream = env("STREAM") == "1"
     runtime = max(1.0, as_float("RUNTIME_MINUTES", 340.0))
 
     stop = threading.Event()
@@ -113,11 +117,14 @@ def main() -> int:
             "channel_id": afk_channel,
             "self_mute": env("AFK_MUTE", "0") == "1",
             "self_deaf": env("AFK_DEAF", "0") == "1",
+            "stream": stream,
+            "stream_name": env("STREAM_NAME") or afk.DEFAULT_STREAM_NAME,
+            "stream_url": env("STREAM_URL") or afk.DEFAULT_STREAM_URL,
             "reassert": 30.0,
         })
         worker.start()
         workers.append(("afk", worker))
-        print(f"afk: serveur {afk_guild}, salon {afk_channel}", flush=True)
+        print(f"afk: serveur {afk_guild}, salon {afk_channel}, stream {'on' if stream else 'off'}", flush=True)
     else:
         print("afk: AFK_GUILD ou AFK_CHANNEL manquant — ignoré", flush=True)
 
